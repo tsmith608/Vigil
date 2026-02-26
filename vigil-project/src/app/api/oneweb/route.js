@@ -13,7 +13,7 @@ export async function GET() {
     console.log("📥 Loading ONEWEB TLEs from DB...");
 
     const res = await pool.query(`
-        SELECT name, satnum, line1, line2
+        SELECT name, satnum, line1, line2, country, orbit_regime, payload_type
         FROM public.tles
         WHERE constellation = 'oneweb'
         ORDER BY satnum
@@ -24,6 +24,9 @@ export async function GET() {
       satnum: r.satnum,
       line1: r.line1,
       line2: r.line2,
+      country: r.country,
+      orbit_regime: r.orbit_regime,
+      payload_type: r.payload_type,
     }));
 
     console.log(`📄 Retrieved ${tles.length} ONEWEB TLE entries from DB`);
@@ -51,6 +54,9 @@ export async function GET() {
             longitude,
             altitude,
             cartesian,
+            country: sat.country,
+            orbit_regime: sat.orbit_regime,
+            payload_type: sat.payload_type,
           };
         } catch (err) {
           console.warn(`⚠️ Propagation failed for ${sat.name}: ${err.message}`);

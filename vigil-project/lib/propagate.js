@@ -15,9 +15,34 @@ export function getSatelliteCartesian(lat, lon, alt) {
   return { x, y, z };
 }
 
+/**
+ * Calculate Apogee and Perigee altitudes (km)
+ * meanMotion: revolutions per day
+ * eccentricity: orbital eccentricity
+ */
+export function calculateApogeePerigee(meanMotion, eccentricity) {
+  const MU = 398600.4418; // Earth's gravitational constant (km^3/s^2)
+  const secondsInDay = 86400;
+
+  // Convert mean motion from rev/day to rad/s
+  const n = (meanMotion * 2 * Math.PI) / secondsInDay;
+
+  // Semi-major axis a = (MU / n^2)^(1/3)
+  const a = Math.pow(MU / (n * n), 1 / 3);
+
+  const apogeeRadius = a * (1 + eccentricity);
+  const perigeeRadius = a * (1 - eccentricity);
+
+  const apogeeAlt = apogeeRadius - EARTH_RADIUS_KM;
+  const perigeeAlt = perigeeRadius - EARTH_RADIUS_KM;
+
+  return { apogeeAlt, perigeeAlt };
+}
+
 // Full day propagation: 24h of points
 export function propagateFullDay(tle1, tle2, stepMinutes = 1) {
   const satrec = satellite.twoline2satrec(tle1, tle2);
+  const { apogeeAlt, perigeeAlt } = calculateApogeePerigee(satrec.no * (1440 / (2 * Math.PI)), satrec.ecco);
   const start = new Date();
   const path = [];
 
@@ -47,5 +72,5 @@ export function propagateFullDay(tle1, tle2, stepMinutes = 1) {
     });
   }
 
-  return path;
+  return { path, apogeeAlt, perigeeAlt };
 }

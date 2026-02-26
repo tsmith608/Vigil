@@ -20,7 +20,10 @@ export async function GET(req) {
         raan_deg,
         eccentricity,
         line1,
-        line2
+        line2,
+        country,
+        orbit_regime,
+        payload_type
       FROM public.tles
       WHERE satnum = $1
       LIMIT 1

@@ -20,6 +20,7 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "satellite.js": "^6.0.1",
+    "sonner": "^2.0.7",
     "supabase": "^2.54.11",
     "three": "^0.180.0"
   },

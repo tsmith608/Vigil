@@ -9,8 +9,8 @@ import saveRowsPg from '@lib/saveRows';
 import { pool } from '@lib/pg'; // <-- field-based pg Pool with SSL rejectUnauthorized:false
 
 const CONSTELLATIONS = [
-  'active','beidou', 'globalstar', 'glo-ops', 'gps-ops', 'oneweb', 'starlink', 'iridium',
-  
+  'active', 'beidou', 'globalstar', 'glo-ops', 'gps-ops', 'oneweb', 'starlink', 'iridium',
+
 ];
 
 const urlFor = (g: string) =>
@@ -24,7 +24,36 @@ type DrizzleReady = TleCols & {
   x_km: number | null;
   y_km: number | null;
   z_km: number | null;
+  country: string | null;
+  orbit_regime: string | null;
+  payload_type: string | null;
 };
+
+async function fetchSatCat() {
+  try {
+    const res = await fetch("https://celestrak.org/pub/satcat.csv");
+    if (!res.ok) return new Map();
+    const text = await res.text();
+    const lines = text.split('\n').filter(l => l.trim());
+    const mapping = new Map();
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(',');
+      if (cols.length < 17) continue;
+      const satnum = parseInt(cols[2]);
+      if (isNaN(satnum)) continue;
+      mapping.set(satnum, {
+        owner: cols[5],
+        type: cols[3],
+        apogee: parseFloat(cols[11]),
+        perigee: parseFloat(cols[12])
+      });
+    }
+    return mapping;
+  } catch (err) {
+    console.error("Failed to fetch satcat:", err);
+    return new Map();
+  }
+}
 
 // ---- small helpers for stale-check storage ----
 const TTL_HOURS = Number(process.env.CRON_TLE_TTL_HOURS ?? 8);
@@ -87,6 +116,9 @@ export async function GET(req: Request) {
 
     const processed: Array<{ group: string; fetched: boolean; inserted: number }> = [];
 
+    const satCatMap = await fetchSatCat();
+    console.log(`📊 Fetched ${satCatMap.size} satcat entries`);
+
     for (const group of CONSTELLATIONS) {
       const stale = await isStale(group);
       if (!stale) {
@@ -141,6 +173,24 @@ export async function GET(req: Request) {
           // keep nulls on propagation failure
         }
 
+        const catInfo = satCatMap.get(cols.satnum);
+        let country = catInfo?.owner || null;
+        let orbit_regime = 'Other';
+        if (catInfo) {
+          const avgAlt = (catInfo.apogee + catInfo.perigee) / 2;
+          if (avgAlt < 2000) orbit_regime = 'LEO';
+          else if (avgAlt < 35000) orbit_regime = 'MEO';
+          else orbit_regime = 'GEO';
+        }
+
+        let payload_type = 'Other';
+        const lowerName = name.toUpperCase();
+        if (catInfo?.type === 'DEB') payload_type = 'Debris';
+        else if (catInfo?.type === 'R/B') payload_type = 'Debris'; // Treat Rocket Body as Debris for simple filtering
+        else if (lowerName.includes('GPS') || lowerName.includes('BEIDOU') || lowerName.includes('GALILEO') || lowerName.includes('NAVSTAR') || group.includes('gps') || group.includes('beidou')) payload_type = 'Navigation';
+        else if (lowerName.includes('STARLINK') || lowerName.includes('ONEWEB') || lowerName.includes('IRIDIUM') || lowerName.includes('GLOBALSTAR') || group.includes('starlink') || group.includes('oneweb') || group.includes('iridium') || group.includes('globalstar')) payload_type = 'Comms';
+        else if (lowerName.includes('LANDSAT') || lowerName.includes('SENTINEL') || lowerName.includes('METEOSAT') || lowerName.includes('GOES') || lowerName.includes('NOAA')) payload_type = 'Earth Observation';
+
         rows.push({
           name,
           ...cols,
@@ -150,6 +200,9 @@ export async function GET(req: Request) {
           y_km,
           z_km,
           constellation: group,
+          country,
+          orbit_regime,
+          payload_type
         });
 
         insertedForGroup++;
